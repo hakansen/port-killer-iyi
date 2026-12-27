@@ -1,0 +1,20 @@
+# Makes a program that imports this and calls `console?` a window program: no console
+# beside it, PortKiller's icon on its exe, and the Visual C++ runtime inside, so that it
+# starts on a Windows without it. The way of doing it is that of
+# https://github.com/sdogruyol/iytm (Apache-2.0).
+# After a change to portkiller.rc: rc /nologo /fo portkiller.res portkiller.rc, in assets/
+
+@[Unsafe("binds one call that takes and returns no memory")]
+module app/window_app
+
+# The path of this folder is only filled in inside a macro.
+{% if flag?(:win32) %}
+@[Link("kernel32", ldflags: "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /NODEFAULTLIB:libucrt.lib libcmt.lib libvcruntime.lib {{ __DIR__.gsub(/\\/, "/").id }}/../assets/portkiller.res")]
+lib LibWindowApp
+  fun GetConsoleWindow : Void*
+end
+{% end %}
+
+pub def console? : Bool
+  LibWindowApp.GetConsoleWindow.address != 0
+end

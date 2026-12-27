@@ -1,0 +1,183 @@
+# The look of Windows' own programs, light and dark, as one kilim stylesheet.
+# Sizes are kilim's units, and in a window set up by ui/windows five of them are four
+# pixels: 15, the size of kilim's text, is then the 12 px (9 pt) of Segoe UI.
+
+module ui/theme
+
+import github.com/tuntii/kilim
+import github.com/tuntii/kilim/kilim/css::{Stylesheet}
+
+# `accent` is a colour such as "#0078d4"; ui/windows has the user's. `extra` is the app's
+# own rules; they come last, so they win.
+pub def theme(accent : String = "#0078d4", extra : String = "") : Stylesheet
+  Kilim.css("system-accent = #{accent}\n" + THEME + "\n" + extra, ["badge", "table-body"])
+end
+
+THEME = <<-STYLE
+  bg = #ffffff
+  fg = #1a1a1a
+  muted = #6b6b6b
+  border = #c4c4c4
+  accent = system-accent
+  on-accent = #ffffff
+  button-bg = #f3f3f3
+  button-hover = #e8e8e8
+  button-pressed = #dadada
+  popup-bg = #ffffff
+  row-hover = #f7f7f7
+  row-selected = mix(system-accent, #ffffff, 82%)
+  focus-ring = system-accent
+  field = #fbfbfb
+  line = #e5e5e5
+  danger = #c42b1c
+  danger-text = #c42b1c
+  radius = 2
+
+  @dark
+    bg = #202020
+    fg = #f0f0f0
+    muted = #9d9d9d
+    border = #555555
+    accent = mix(system-accent, #ffffff, 30%)
+    on-accent = #1a1a1a
+    button-bg = #2b2b2b
+    button-hover = #383838
+    button-pressed = #444444
+    popup-bg = #2b2b2b
+    row-hover = #282828
+    row-selected = mix(system-accent, #202020, 65%)
+    focus-ring = accent
+    field = #2d2d2d
+    line = #353535
+    danger-text = #ff6b6b
+
+  button
+    height 35
+    padding 0 18
+    :focus-visible
+      border-color focus-ring
+
+  button.sm
+    height 30
+    padding 0 12
+
+  button.outline
+    background transparent
+    :hover
+      background button-hover
+
+  button.ghost, button.icon
+    background transparent
+    border-color transparent
+    :hover
+      background button-bg
+    :active
+      background button-pressed
+
+  button.icon
+    height 38
+    padding 0 11
+
+  button.destructive
+    background danger
+    border-color danger
+    color white
+    :hover
+      background danger darker 12%
+
+  button.primary:focus-visible, button.outline:focus-visible, button.ghost:focus-visible, button.icon:focus-visible, button.destructive:focus-visible
+    border 2 focus-ring
+
+  // A variant's colours would win over kilim's own :disabled rule.
+  button.outline:disabled, button.ghost:disabled, button.icon:disabled, button.destructive:disabled
+    background disabled-bg
+    border-color disabled-border
+    color disabled
+
+  dropdown
+    height 37
+    background field
+
+  textbox
+    height 37
+    background field
+    :focus
+      border-width 1 1 2 1
+      border-color accent
+
+  // Draws its frame itself, around the magnifier too.
+  textbox.search
+    border-width 0
+    :focus
+      border-width 0
+
+  textbox.invalid
+    border-color danger-text
+
+  column.field
+    gap 5
+
+  label.title
+    font-size 20
+    font-weight bold
+
+  label.error
+    color danger-text
+
+  panel.card
+    padding 20
+    gap 14
+
+  column.heading
+    gap 5
+
+  dialog
+    padding 22
+    gap 18
+    shadow 0 6 20 #00000040
+
+  badge
+    padding 1 8
+    radius pill
+    background accent
+    color on-accent
+    border-color transparent
+
+  badge.secondary
+    background button-bg
+    color fg
+
+  badge.outline
+    background transparent
+    color fg
+    border-color border
+
+  badge.destructive
+    background danger
+    color white
+
+  row.table-head
+    background button-bg
+    border-width 0 0 1 0
+    border-color line
+
+  button.th
+    background transparent
+    border-color transparent
+    color muted
+    padding 0 8
+    height 37
+    :hover
+      color fg
+
+  // color for the cells, muted-color for the quiet ones, accent-color for what a click ends.
+  table-body
+    height 32.5
+    padding 0 8
+    border-color line
+    accent-color danger-text
+
+  row.status-bar
+    background button-bg
+    padding 7 10
+  STYLE

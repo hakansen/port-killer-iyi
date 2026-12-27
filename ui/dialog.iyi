@@ -1,0 +1,81 @@
+# A modal with any content. For a plain yes/no question Kilim.confirm is enough.
+
+module ui/dialog
+
+import std/float
+import std/math::{Math}
+import github.com/tuntii/kilim
+import github.com/tuntii/kilim/kilim/box::{Box, Axis}
+import github.com/tuntii/kilim/kilim/button::{Button}
+import github.com/tuntii/kilim/kilim/canvas::{Canvas}
+import github.com/tuntii/kilim/kilim/event::{Event, KeyDown}
+import github.com/tuntii/kilim/kilim/geom::{Size}
+import github.com/tuntii/kilim/kilim/widget::{Widget, Context}
+import ui/button::{button, ButtonVariant}
+
+pub class Dialog < Box
+  getter action : Button
+  getter cancel : Button
+
+  # on_action answers whether the dialog may close: false keeps it open, as for a
+  # field that is not filled in.
+  def initialize(@ui : Context, title : String, description : String, content : Array(Widget), action_text : String, cancel_text : String, destructive : Bool, @width : Float32, @on_action : -> Bool)
+    ui = @ui
+    on_action = @on_action
+    # Closing by widget needs the dialog itself, which does not exist yet; the one on top is it.
+    @cancel = button(cancel_text, ButtonVariant::Outline) { ui.close_modal }
+    @action = button(action_text, destructive ? ButtonVariant::Destructive : ButtonVariant::Primary) { ui.close_modal if on_action.call }
+    heading = [Kilim.label(title, classes: "title", wrap: true)] of Widget
+    heading << Kilim.label(description, wrap: true, muted: true) unless description.empty?
+    kids = [Kilim.column(heading, classes: "heading")] of Widget
+    content.each { |w| kids << w }
+    @cancel.visible = !cancel_text.empty?
+    kids << Kilim.row([Kilim.row(sizing: Kilim.fill), @action, @cancel] of Widget, spacing: 8)
+    super(Axis::Column, kids)
+  end
+
+  pub def style_type : String
+    "dialog"
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(@width, super.h)
+  end
+
+  # Keys the focused widget left: Escape closes, Enter in a field is the action.
+  pub def handle(e : Event, ui : Context) : Bool
+    return false unless e.is_a?(KeyDown)
+    if e.key.escape?
+      ui.close_modal(self)
+      true
+    elsif e.key.enter?
+      ui.close_modal(self) if !e.repeat && @on_action.call
+      true
+    else
+      false
+    end
+  end
+
+  @ui : Context
+  @width : Float32
+  @on_action : -> Bool
+end
+
+# `cancel: ""` leaves that button out. Opens it with the focus on the first field; without one on the action, or on Cancel
+# when the action destroys something.
+pub def dialog(ui : Context, title : String, content : Array(Widget) = [] of Widget, description : String = "", action : String = "OK", cancel : String = "Cancel", destructive : Bool = false, width : Float32 = 400_f32, &on_action : -> Bool) : Dialog
+  d = Dialog.new(ui, title, description, content, action, cancel, destructive, width, on_action)
+  ui.show_modal(d)
+  ui.focus(first_field(content) || (destructive ? d.cancel : d.action))
+  d
+end
+
+def first_field(widgets : Array(Widget)) : Widget?
+  widgets.each do |w|
+    return w if w.focusable? && w.enabled? && w.visible
+    if found = first_field(w.children)
+      return found
+    end
+  end
+  nil
+end

@@ -1,0 +1,221 @@
+# The TCP ports programs on this PC listen on, and ending such a program. Windows only.
+# The same rules as PortKiller's Ports.cs: no port under 1024, no Windows process.
+
+@[Unsafe("reads the tables Windows fills in through raw pointers")]
+module app/port_scan
+
+import std/netip::{IP}
+import github.com/tuntii/kilim/kilim/win32::{wide}
+
+@[Link("iphlpapi")]
+lib LibIpHelper
+  fun GetExtendedTcpTable(table : Void*, size : UInt32*, sorted : Int32, family : UInt32, kind : Int32, reserved : UInt32) : UInt32
+end
+
+@[Link("kernel32")]
+lib LibProcesses
+  fun CreateToolhelp32Snapshot(flags : UInt32, pid : UInt32) : Void*
+  fun Process32FirstW(snapshot : Void*, entry : Void*) : Int32
+  fun Process32NextW(snapshot : Void*, entry : Void*) : Int32
+  fun OpenProcess(access : UInt32, inherit : Int32, pid : UInt32) : Void*
+  fun TerminateProcess(process : Void*, exit_code : Int32) : Int32
+  fun CloseHandle(handle : Void*) : Int32
+  fun GetLastError : Int32
+end
+
+@[Link("shell32")]
+lib LibElevate
+  fun ShellExecuteW(window : Void*, verb : UInt16*, file : UInt16*, args : UInt16*, dir : UInt16*, show : Int32) : Void*
+end
+
+pub OTHER = "Diğer uygulamalar"
+FIRST_USER_PORT = 1024
+
+DEV_TOOLS = {
+  "node" => "Node.js", "bun" => "Bun", "deno" => "Deno", "esbuild" => "esbuild",
+  "python" => "Python", "pythonw" => "Python", "java" => "Java", "javaw" => "Java",
+  "dotnet" => ".NET", "iisexpress" => "IIS Express", "php" => "PHP", "php-cgi" => "PHP",
+  "ruby" => "Ruby", "go" => "Go", "electron" => "Electron",
+  "com.docker.backend" => "Docker", "docker-proxy" => "Docker", "wslrelay" => "WSL",
+  "postgres" => "PostgreSQL", "mysqld" => "MySQL", "mariadbd" => "MariaDB",
+  "redis-server" => "Redis", "mongod" => "MongoDB", "nginx" => "nginx", "httpd" => "Apache",
+  "caddy" => "Caddy", "ngrok" => "ngrok",
+  "code" => "VS Code", "devenv" => "Visual Studio", "idea64" => "IntelliJ IDEA",
+  "rider64" => "Rider", "webstorm64" => "WebStorm", "pycharm64" => "PyCharm",
+}
+
+# Ending one of these can break Windows, so they are never listed.
+SYSTEM = [
+  "system", "[system process]", "svchost", "lsass", "services", "wininit", "winlogon", "csrss", "smss",
+  "spoolsv", "msmpeng", "nissrv", "searchindexer", "dashost", "registry",
+]
+
+pub struct Listener
+  getter port : Int32
+  getter pid : UInt32
+  getter name : String
+  getter address : String
+
+  def initialize(@port : Int32, @pid : UInt32, @name : String, @address : String)
+  end
+
+  pub def dev? : Bool
+    DEV_TOOLS.has_key?(@name.downcase)
+  end
+
+  pub def kind : String
+    DEV_TOOLS[@name.downcase]? || OTHER
+  end
+
+  pub def same?(other : Listener) : Bool
+    @port == other.port && @pid == other.pid && @name == other.name
+  end
+end
+
+# Development tools first, by group and port; then the rest by port. A String says what went wrong.
+pub def listeners : Array(Listener) | String
+  names = process_names
+  return "Süreç listesi okunamadı." if names.empty?
+  found = [] of Listener
+  [2_u32, 23_u32].each do |family| # AF_INET, AF_INET6
+    rows = read(family)
+    return rows if rows.is_a?(String)
+    rows.each do |port, pid, address|
+      next if port < FIRST_USER_PORT
+      # No name: it ended while we looked.
+      name = names[pid]?
+      next if name.nil? || SYSTEM.includes?(name.downcase)
+      if i = found.index { |l| l.port == port && l.pid == pid }
+        old = found[i].address
+        found[i] = Listener.new(port, pid, name, "#{old}, #{address}") unless old.split(", ").includes?(address)
+      else
+        found << Listener.new(port, pid, name, address)
+      end
+    end
+  end
+  found.sorted { |a, b| order(a, b) }
+end
+
+def order(a : Listener, b : Listener) : Int32
+  return a.dev? ? -1 : 1 if a.dev? != b.dev?
+  d = a.kind <=> b.kind
+  d = a.port <=> b.port if d == 0
+  d == 0 ? a.pid <=> b.pid : d
+end
+
+# Those whose port, PID, name, group or address has the text in it; ":3000" is "3000".
+pub def matching(all : Array(Listener), text : String) : Array(Listener)
+  q = text.strip.lstrip(':').downcase
+  return all if q.empty?
+  all.select { |l| "#{l.port} #{l.pid} #{l.name} #{l.kind} #{l.address}".downcase.includes?(q) }
+end
+
+pub enum Ended
+  Done
+  # It no longer has the port.
+  Gone
+  # Windows asks for an administrator, as for a service or a program started by one.
+  Denied
+  Failed
+end
+
+# Ends the program behind l. Windows gives a PID to another program once its own has
+# ended, so what l says is looked up again first.
+pub def terminate(l : Listener) : Ended
+  still_there?(l) ? end_process(l.pid) : Ended::Gone
+end
+
+def still_there?(l : Listener) : Bool
+  now = listeners
+  now.is_a?(Array(Listener)) && now.any? { |x| x.same?(l) }
+end
+
+pub def end_process(pid : UInt32) : Ended
+  h = LibProcesses.OpenProcess(1_u32, 0, pid) # PROCESS_TERMINATE
+  return LibProcesses.GetLastError == 5 ? Ended::Denied : Ended::Failed if h.address == 0 # ERROR_ACCESS_DENIED
+  ok = LibProcesses.TerminateProcess(h, 1) != 0
+  LibProcesses.CloseHandle(h)
+  ok ? Ended::Done : Ended::Failed
+end
+
+# The same as an administrator: Windows asks the user, and its own taskkill does it. That
+# checks the name too, in case the PID has gone to another program while the user read.
+# Done means that it was started.
+pub def terminate_as_admin(l : Listener) : Ended
+  return Ended::Gone unless still_there?(l)
+  tool = "#{ENV["SystemRoot"]? || "C:\\Windows"}\\System32\\taskkill.exe"
+  args = "/F /PID #{l.pid} /FI \"IMAGENAME eq #{l.name}.exe\""
+  none = Pointer(UInt16).new(0_u64)
+  r = LibElevate.ShellExecuteW(Pointer(Void).new(0_u64), wide("runas").to_unsafe, wide(tool).to_unsafe, wide(args).to_unsafe, none, 0) # SW_HIDE
+  r.address > 32 ? Ended::Done : Ended::Denied
+end
+
+def u32(p : UInt8*, at : Int32) : UInt32
+  (p + at).as(UInt32*).value
+end
+
+def read(family : UInt32) : Array(Tuple(Int32, UInt32, String)) | String
+  size = 0_u32
+  LibIpHelper.GetExtendedTcpTable(Pointer(Void).new(0_u64), pointerof(size), 0, family, 3, 0_u32) # TCP_TABLE_OWNER_PID_LISTENER
+  code = 0_u32
+  # The table can grow between two calls.
+  5.times do
+    size += 1024
+    buffer = Array(UInt8).new(size.to_i, 0_u8)
+    p = buffer.to_unsafe
+    code = LibIpHelper.GetExtendedTcpTable(p.as(Void*), pointerof(size), 0, family, 3, 0_u32)
+    next if code == 122 # ERROR_INSUFFICIENT_BUFFER
+    break if code != 0
+    rows = [] of Tuple(Int32, UInt32, String)
+    u32(p, 0).to_i.times do |i|
+      if family == 2
+        # MIB_TCPROW_OWNER_PID: state, address, port, remote address, remote port, pid
+        row = p + 4 + i * 24
+        rows << {port(row + 8), u32(row, 20), IP.v4(row[4], row[5], row[6], row[7]).to_s}
+      else
+        # MIB_TCP6ROW_OWNER_PID: address[16], scope, port, remote address[16], scope, port, state, pid
+        row = p + 4 + i * 56
+        bytes = (0...16).map { |k| row[k] }.to_a
+        rows << {port(row + 20), u32(row, 52), "[#{IP.from_bytes(bytes)}]"}
+      end
+    end
+    return rows
+  end
+  "Port listesi okunamadı (Windows hatası #{code})."
+end
+
+# In network byte order.
+def port(p : UInt8*) : Int32
+  p[0].to_i * 256 + p[1].to_i
+end
+
+# Every program running, by PID, without ".exe".
+def process_names : Hash(UInt32, String)
+  names = {} of UInt32 => String
+  snapshot = LibProcesses.CreateToolhelp32Snapshot(2_u32, 0_u32) # TH32CS_SNAPPROCESS
+  return names if snapshot.address == 0xFFFF_FFFF_FFFF_FFFF_u64 # INVALID_HANDLE_VALUE
+  # PROCESSENTRY32W: its size at 0, the pid at 8, the file name (UTF-16) at 44.
+  buffer = Array(UInt8).new(568, 0_u8)
+  p = buffer.to_unsafe
+  p.as(UInt32*).value = 568_u32
+  more = LibProcesses.Process32FirstW(snapshot, p.as(Void*))
+  while more != 0
+    file = utf16((p + 44).as(UInt16*), 260)
+    names[u32(p, 8)] = file.downcase.ends_with?(".exe") ? file[0, file.size - 4] : file
+    more = LibProcesses.Process32NextW(snapshot, p.as(Void*))
+  end
+  LibProcesses.CloseHandle(snapshot)
+  names
+end
+
+def utf16(p : UInt16*, max : Int32) : String
+  String.build do |b|
+    i = 0
+    while i < max && p[i] != 0
+      n = p[i].to_i
+      # Half of a pair: rare in a program's name, and only shown.
+      b << (n >= 0xD800 && n <= 0xDFFF ? '?' : n.chr)
+      i += 1
+    end
+  end
+end

@@ -1,0 +1,77 @@
+# Softviser's Port Killer, written in iyi: a tray icon, and the ports of this PC in a window above it.
+#
+#     iyi build --release port_killer.iyi -o PortKiller.exe
+#
+# --show opens the window at once. SHOT=<file.bmp> writes a picture of it and exits.
+
+module port_killer
+
+import github.com/tuntii/kilim
+import github.com/tuntii/kilim/kilim/event::{Key}
+import app/port_scan::{Listener}
+import app/ports_screen::{PortsScreen}
+import app/window_app::{console?}
+import ui/tray::{Tray}
+import ui/windows::{use_segoe_ui, look_native, window_icon, as_tool, to_corner, first_instance?}
+
+REFRESH_MS = 3000
+ICO = {{ read_file("#{__DIR__}/assets/portkiller.ico") }}
+
+def main : Int32
+  console?
+  return 0 unless ENV["SHOT"]? || first_instance?("hakansen.port-killer-iyi")
+  use_segoe_ui
+  app = PortsScreen.new
+  win = Kilim.window("Port Killer", 560, 560, app.root, show: false)
+  app.ui = win.ui
+  look_native(win, 544, 521)
+  window_icon(win, ICO)
+  as_tool(win)
+  app.refresh
+
+  if path = ENV["SHOT"]?
+    win.show
+    win.step
+    win.screenshot(path)
+    win.close
+    return 0
+  end
+
+  open = -> do
+    to_corner(win)
+    win.show
+    win.ui.focus(app.search)
+    nil
+  end
+  tray = Tray.new(win, ICO, "Port Killer")
+  count = -> { tray.tip = "Port Killer · #{app.all.count { |l| l.dev? }} / #{app.all.size}"; nil }
+  tray.on_click = -> { win.visible? ? win.hide : open.call }
+  tray.on_notice = open
+  tray.item("Portları göster") { open.call }
+  tray.item("Yenile") { app.refresh }
+  tray.item("Hakkında") { open.call; app.about }
+  tray.separator
+  tray.item("Çıkış") { win.close }
+  app.on_new = ->(fresh : Array(Listener)) do
+    lines = fresh.first(4).map { |l| ":#{l.port}  #{l.kind} · #{l.name} · PID #{l.pid}" }
+    tray.notify(fresh.size == 1 ? "Yeni port" : "Yeni port (+#{fresh.size})", lines.join("\n"))
+  end
+  count.call
+
+  win.shortcut(Key::F5, primary: false) { app.refresh }
+  win.shortcut(Key::F) { win.ui.focus(app.search) }
+  win.every(REFRESH_MS) { app.refresh; count.call }
+  # Closing the window only hides it; "Çıkış" in the tray ends the program. Without a tray
+  # icon there would be no way back to it.
+  win.on_close do
+    next true unless tray.shown
+    win.hide
+    false
+  end
+  open.call if Program.args.includes?("--show") || !tray.shown
+  win.run
+  tray.remove
+  0
+end
+
+exit main

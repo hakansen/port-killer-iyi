@@ -1,0 +1,176 @@
+module test/ui_test
+
+import github.com/tuntii/kilim
+import github.com/tuntii/kilim/kilim/event::{KeyDown, Key, Mods, MouseMove, MouseDown, MouseUp, MouseButton, TextInput}
+import github.com/tuntii/kilim/kilim/testing::{RecordCanvas, MemoryClipboard, expect, expect_eq}
+import github.com/tuntii/kilim/kilim/ui::{Ui}
+import github.com/tuntii/kilim/kilim/widget::{Widget}
+import ui/button::{button, ButtonVariant}
+import ui/dialog::{dialog}
+import ui/table::{table, cell, sort_key, Cell, Column, Group}
+import ui/theme::{theme}
+
+class Count
+  property n : Int32 = 0
+  property row : Int32 = -1
+end
+
+def open(w : Widget, canvas : RecordCanvas = RecordCanvas.new) : Ui
+  ui = Ui.new(w, canvas, MemoryClipboard.new)
+  ui.stylesheet = theme
+  ui.resize(600_f32, 400_f32)
+  ui.frame
+  ui
+end
+
+def click(ui : Ui, w : Widget) : Nil
+  ui.frame
+  x = w.bounds.x + 4
+  y = w.bounds.y + 4
+  ui.dispatch MouseMove.new(x, y)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  ui.frame
+end
+
+def key(ui : Ui, k : Key) : Nil
+  ui.dispatch KeyDown.new(k, Mods.new)
+  ui.frame
+end
+
+test "button: a click counts, a disabled one does not" do
+  c = Count.new
+  on = button("A", ButtonVariant::Ghost) { c.n += 1; nil }
+  off = button("B", disabled: true) { c.n += 10; nil }
+  ui = open(Kilim.column([on, off] of Widget))
+  click(ui, on)
+  click(ui, off)
+  expect_eq c.n, 1, "clicks"
+  # A disabled button looks it, whatever its variant.
+  del = button("C", ButtonVariant::Destructive, disabled: true) { nil }
+  plain = button("D", disabled: true) { nil }
+  open(Kilim.column([del, plain] of Widget))
+  expect_eq del.style.background, plain.style.background, "disabled colour"
+  expect on.classes.includes?("ghost"), "variant class"
+end
+
+test "dialog: stays open until the action agrees" do
+  c = Count.new
+  ui = open(Kilim.column([] of Widget))
+  name = Kilim::Textbox::Textbox.new
+  dialog(ui, "Yeni", [name] of Widget) { c.n += 1; !name.text.empty? }
+  ui.frame
+  expect_eq ui.focused, name, "the field has the focus"
+  key(ui, Key::Enter)
+  expect !ui.modal.nil?, "still open when refused"
+  ui.dispatch TextInput.new("Ada")
+  key(ui, Key::Enter)
+  expect ui.modal.nil?, "closed when accepted"
+  expect_eq c.n, 2, "asked twice"
+end
+
+test "dialog: Escape cancels, and a destructive one starts on Cancel" do
+  c = Count.new
+  ui = open(Kilim.column([] of Widget))
+  d = dialog(ui, "Sil", destructive: true) { c.n += 1; true }
+  expect_eq ui.focused, d.cancel, "focus"
+  key(ui, Key::Enter)
+  expect ui.modal.nil?, "Enter on Cancel closes"
+  dialog(ui, "Sil", destructive: true) { c.n += 1; true }
+  key(ui, Key::Escape)
+  expect ui.modal.nil?, "Escape closes"
+  expect_eq c.n, 0, "nothing was deleted"
+end
+
+test "table: Turkish letters sort in Turkish order" do
+  names = ["Zil", "çam", "Iğdır", "Cem", "İzmir", "Şen", "Su"]
+  expect_eq names.sorted { |a, b| sort_key(a) <=> sort_key(b) }, ["Cem", "çam", "Iğdır", "İzmir", "Su", "Şen", "Zil"], "order"
+end
+
+test "table: sorts by number, and the selection is the row given" do
+  c = Count.new
+  t = table([Column.new("Ad"), Column.new("Tutar", right: true)], [
+    [cell("a"), cell("₺1.250", 1250.0)],
+    [cell("b"), cell("₺840", 840.0)],
+    [cell("c"), cell("₺12.400", 12400.0)],
+  ], ->(i : Int32) { c.row = i; nil })
+  ui = open(Kilim.column([t] of Widget))
+  click(ui, t.headings[1])
+  expect_eq t.body.order, [1, 0, 2], "ascending"
+  click(ui, t.body)
+  expect_eq c.row, 1, "the top row is the second one given"
+  click(ui, t.headings[1])
+  expect_eq t.body.order, [2, 0, 1], "descending"
+  expect_eq t.selected, 1, "still selected"
+  key(ui, Key::Up)
+  click(ui, t.headings[1])
+  expect_eq t.body.order, [0, 1, 2], "as given"
+  t.fill([[cell("z"), cell("1", 1.0)]])
+  expect t.selected.nil?, "new rows, no selection"
+  c.row = -1
+  t.selected = 0
+  expect_eq t.selected, 0, "selected from code"
+  expect_eq c.row, -1, "which is no choice of the user's"
+  t.selected = 5
+  expect t.selected.nil?, "past the end"
+end
+
+test "table: the keys walk a long table and stop at its ends" do
+  rows = (0...10_000).map { |i| [cell("satır #{i}")] }.to_a
+  t = table([Column.new("Ad")], rows)
+  canvas = RecordCanvas.new
+  ui = open(Kilim.column([t] of Widget), canvas)
+  ui.focus(t.body)
+  key(ui, Key::End)
+  expect_eq t.selected, 9999, "End"
+  key(ui, Key::Down)
+  expect_eq t.selected, 9999, "no further"
+  ui.frame
+  canvas.calls.clear
+  ui.repaint_all
+  ui.frame
+  expect canvas.calls.size < 200, "draws the rows in view only (#{canvas.calls.size} calls)"
+  key(ui, Key::Home)
+  expect_eq t.selected, 0, "Home"
+  t.fill([] of Array(Cell))
+  key(ui, Key::Down)
+  expect t.selected.nil?, "empty"
+end
+
+test "table: groups sort for themselves, and their links and the rows' buttons are pressed" do
+  c = Count.new
+  t = table([Column.new("Port")], [] of Array(Cell), on_action: ->(i : Int32) { c.row = i; nil })
+  t.on_group_action = ->(g : Int32) { c.n += 10 + g; nil }
+  t.fill([[cell("2")], [cell("1")], [cell("4")], [cell("3")]], [Group.new("a", 2), Group.new("b", 2, "hepsi")])
+  ui = open(Kilim.column([t] of Widget))
+  expect_eq t.body.order, [-1, 0, 1, -2, 2, 3], "as given"
+  t.sort_by(0)
+  ui.frame
+  expect_eq t.body.order, [-1, 1, 0, -2, 3, 2], "sorted in their groups"
+
+  b = t.body.bounds
+  h = t.body.style.height
+  press = ->(x : Float32, y : Float32) { ui.dispatch MouseMove.new(x, y); ui.dispatch MouseDown.new(x, y, MouseButton::Left); nil }
+  up = ->(x : Float32, y : Float32) { ui.dispatch MouseUp.new(x, y, MouseButton::Left); ui.frame; nil }
+  right = b.x + b.w - 10
+  press.call(right, b.y + h * 1.5_f32)
+  up.call(right, b.y + h * 1.5_f32)
+  expect_eq c.row, 1, "the button of the top row"
+  c.row = -1
+  press.call(right, b.y + h * 1.5_f32)
+  up.call(right, b.y + h * 2.5_f32)
+  expect_eq c.row, -1, "let go on another row: nothing"
+
+  link = b.x + 60
+  press.call(link, b.y + h * 3.5_f32)
+  up.call(link, b.y + h * 3.5_f32)
+  expect_eq c.n, 11, "the second group's link"
+  expect_eq t.selected_group, 1, "its title is selected"
+  expect t.selected.nil?, "and no row"
+  key(ui, Key::Delete)
+  expect_eq c.n, 22, "Delete presses it too"
+  press.call(link, b.y + h * 0.5_f32)
+  up.call(link, b.y + h * 0.5_f32)
+  key(ui, Key::Delete)
+  expect_eq c.n, 22, "the first group has no link"
+end

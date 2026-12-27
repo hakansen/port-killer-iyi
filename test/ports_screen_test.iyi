@@ -1,0 +1,78 @@
+# The whole way on the screen, with a program of the test's own that listens on a port.
+
+module test/ports_screen_test
+
+import std/process::{Process, ChildProcess, Redirect}
+import github.com/tuntii/kilim/kilim/event::{KeyDown, Key, Mods, MouseMove, MouseDown, MouseUp, MouseButton}
+import github.com/tuntii/kilim/kilim/testing::{RecordCanvas, MemoryClipboard, expect, expect_eq}
+import github.com/tuntii/kilim/kilim/ui::{Ui}
+import github.com/tuntii/kilim/kilim/widget::{Widget}
+import app/port_scan::{Listener}
+import app/ports_screen::{PortsScreen}
+import ui/dialog::{Dialog}
+import ui/theme::{theme}
+
+# Ends by itself after a minute, should the test stop half way.
+LISTEN = "$l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $l.LocalEndpoint.Port; Start-Sleep 60"
+
+def click(ui : Ui, w : Widget) : Nil
+  ui.frame
+  x = w.bounds.x + 4
+  y = w.bounds.y + 4
+  ui.dispatch MouseMove.new(x, y)
+  ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+  ui.dispatch MouseUp.new(x, y, MouseButton::Left)
+  ui.frame
+end
+
+test "search, select, refresh, cancel, end" do
+  child = Process.spawn("powershell", ["-NoProfile", "-Command", LISTEN], output: Redirect::Pipe).or_panic
+  line = child.stdout.read_line
+  port = line.is_a?(String) ? line.strip : ""
+  expect !port.empty?, "it listens"
+
+  app = PortsScreen.new
+  ui = Ui.new(app.root, RecordCanvas.new, MemoryClipboard.new)
+  ui.stylesheet = theme
+  ui.resize(760_f32, 560_f32)
+  app.ui = ui
+  app.refresh
+
+  app.search.text = ":#{port}"
+  app.apply
+  expect_eq app.table.body.rows.size, 1, "one row"
+  ui.focus(app.table.body)
+  ui.dispatch KeyDown.new(Key::End, Mods.new)
+  chosen = app.chosen
+  expect !chosen.nil? && chosen.pid.to_i64 == child.pid, "the program is selected"
+  app.refresh
+  expect !app.chosen.nil?, "and stays so after a refresh"
+
+  ui.dispatch KeyDown.new(Key::Delete, Mods.new)
+  expect ui.modal.is_a?(Dialog), "it asks, as this is no development tool"
+  ui.dispatch KeyDown.new(Key::Escape, Mods.new)
+  expect ui.modal.nil? && !child.ended?, "Escape leaves it running"
+
+  ui.dispatch KeyDown.new(Key::Delete, Mods.new)
+  if d = ui.modal.as?(Dialog)
+    click(ui, d.action)
+  end
+  child.wait
+  expect ui.modal.nil?, "closed"
+  app.refresh
+  expect_eq app.table.body.rows.size, 0, "its port is gone"
+  expect app.chosen.nil?, "nothing left to end"
+end
+
+test "asks before Windows does when an administrator is needed" do
+  app = PortsScreen.new
+  ui = Ui.new(app.root, RecordCanvas.new, MemoryClipboard.new)
+  ui.stylesheet = theme
+  ui.resize(760_f32, 560_f32)
+  app.ui = ui
+  app.ask_admin(ui, [Listener.new(7070, 4_u32, "hizmet", "0.0.0.0")])
+  ui.frame
+  expect ui.modal.is_a?(Dialog), "it asks"
+  ui.dispatch KeyDown.new(Key::Escape, Mods.new)
+  expect ui.modal.nil?, "Escape ends nothing"
+end

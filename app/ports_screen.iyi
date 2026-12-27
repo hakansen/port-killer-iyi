@@ -1,0 +1,167 @@
+# PortKiller's window, built with ui/. port_killer.iyi opens it, with the tray icon.
+
+module app/ports_screen
+
+import github.com/tuntii/kilim
+import github.com/tuntii/kilim/kilim/label::{Label}
+import github.com/tuntii/kilim/kilim/widget::{Widget, Context}
+import app/port_scan::{Listener, Ended, OTHER, listeners, matching, terminate, terminate_as_admin}
+import ui/dialog::{dialog}
+import ui/icon::{icon_button, search_box, SearchBox, REFRESH, INFO}
+import ui/table::{table, cell, Cell, Column, Group, Table}
+
+pub class PortsScreen
+  # Set once the window exists; dialogs need it.
+  property ui : Context? = nil
+  # Ports that were not there at the last look; not called for the first one.
+  property on_new : (Array(Listener) -> Nil)? = nil
+  getter table : Table
+  getter search : SearchBox
+  getter status : Label
+  getter all : Array(Listener) = [] of Listener
+  @shown : Array(Listener) = [] of Listener
+  # The programs of each group on the screen, one listener for each.
+  @groups : Array(Array(Listener)) = [] of Array(Listener)
+  @titles : Array(String) = [] of String
+  @known : Array(Int32)? = nil
+
+  def initialize
+    @status = Kilim.label("", muted: true)
+    @table = table([
+      Column.new("Port", 14_f32, bold: true), Column.new("Uygulama", 34_f32),
+      Column.new("PID", 14_f32), Column.new("Adres", 38_f32, muted: true),
+    ], [] of Array(Cell))
+    @search = search_box("Ara")
+    @search.on_change = ->(s : String) { apply }
+    @table.on_action = ->(i : Int32) { ask_kill(@shown[i]) }
+    @table.on_group_action = ->(g : Int32) { ask_kill_all(g) }
+  end
+
+  pub def root : Widget
+    Kilim.column([
+      Kilim.row([
+        @search,
+        icon_button(REFRESH, "Yenile") { refresh },
+        icon_button(INFO, "Hakkında") { about },
+      ] of Widget, spacing: 6, style: "padding 10 12 10 12"),
+      @table,
+      Kilim.row([@status] of Widget, classes: "status-bar"),
+    ] of Widget)
+  end
+
+  pub def refresh : Nil
+    found = listeners
+    if found.is_a?(String)
+      # What is on the screen is old now; better none than a wrong one to end.
+      @all = [] of Listener
+      apply
+      @status.text = found
+      return
+    end
+    before = @known
+    @known = found.map { |l| l.port }
+    if before && (f = @on_new)
+      fresh = found.reject { |l| before.includes?(l.port) }
+      f.call(fresh) unless fresh.empty?
+    end
+    same = found.size == @all.size && (0...found.size).to_a.all? { |i| found[i].same?(@all[i]) && found[i].address == @all[i].address }
+    @all = found
+    # Nothing new: the rows stay as they are under the pointer.
+    apply unless same && before
+  end
+
+  # The rows that match the search, in their groups; what is selected stays so while it is there.
+  pub def apply : Nil
+    old = chosen
+    old_group = (g = @table.selected_group) ? @titles[g]? : nil
+    @shown = matching(@all, @search.text)
+    @groups = [] of Array(Listener)
+    @titles = [] of String
+    groups = [] of Group
+    from = 0
+    while from < @shown.size
+      kind = @shown[from].kind
+      upto = from
+      programs = [] of Listener
+      while upto < @shown.size && @shown[upto].kind == kind
+        l = @shown[upto]
+        programs << l if programs.none? { |x| x.pid == l.pid }
+        upto += 1
+      end
+      # Other programs have nothing to do with each other, so they are not ended together.
+      all_at_once = kind != OTHER && programs.size > 1
+      groups << Group.new("#{kind}  (#{upto - from})", upto - from, all_at_once ? "Tümünü öldür" : "", kind == OTHER)
+      @titles << kind
+      @groups << programs
+      from = upto
+    end
+    groups << Group.new("Dinlenen port yok", 0, muted: true) if groups.empty?
+    @table.fill(@shown.map { |l| [cell(l.port.to_s, l.port.to_f64), cell(l.name), cell(l.pid.to_s, l.pid.to_f64), cell(l.address)] }, groups)
+    if old
+      @table.selected = @shown.index { |l| l.same?(old) }
+    elsif old_group
+      @table.selected_group = @titles.index(old_group)
+    end
+    counts = ["Süreç: #{@shown.map { |l| l.pid }.uniq.size}", "Port: #{@shown.size}"]
+    @titles.each_with_index { |t, i| counts << "#{t}: #{@groups[i].size}" unless t == OTHER }
+    @status.text = counts.join("  ·  ")
+  end
+
+  pub def chosen : Listener?
+    (i = @table.selected) ? @shown[i]? : nil
+  end
+
+  # A development tool is ended at once, anything else after a question.
+  def ask_kill(l : Listener) : Nil
+    return finish([l]) if l.dev?
+    return unless ui = @ui
+    dialog(ui, "Port Killer", description: "#{what(l)}\n\nBu bir geliştirme aracı değil. Yine de sonlandırılsın mı?", action: "Evet", cancel: "Hayır", destructive: true) do
+      finish([l])
+      true
+    end
+  end
+
+  def ask_kill_all(g : Int32) : Nil
+    return unless (ui = @ui) && (programs = @groups[g]?)
+    pids = programs.map { |l| l.pid.to_s }.join(", ")
+    dialog(ui, "Port Killer", description: "#{@titles[g]} · PID #{pids}\n\nBu süreçlerin tümü sonlandırılsın mı?", action: "Evet", cancel: "Hayır", destructive: true) do
+      finish(programs)
+      true
+    end
+  end
+
+  def what(l : Listener) : String
+    "#{l.name} · PID #{l.pid} · :#{l.port}"
+  end
+
+  def finish(targets : Array(Listener)) : Nil
+    denied = [] of Listener
+    failed = [] of Listener
+    targets.each do |l|
+      case terminate(l)
+      when .denied? then denied << l
+      when .failed? then failed << l
+      end
+    end
+    refresh
+    return unless ui = @ui
+    unless failed.empty?
+      dialog(ui, "Port Killer", description: "#{failed.map { |l| what(l) }.join("\n")}\n\nSüreç sonlandırılamadı.", action: "Tamam", cancel: "") { true }
+    end
+    ask_admin(ui, denied) unless denied.empty?
+  end
+
+  # The program itself never runs as an administrator; Windows asks for each one it is to end.
+  def ask_admin(ui : Context, denied : Array(Listener)) : Nil
+    dialog(ui, "Yönetici izni gerekiyor", description: "#{denied.map { |l| what(l) }.join("\n")}\n\nWindows bu süreci yalnızca yönetici izniyle sonlandırıyor. Devam edersen Windows onay isteyecek.", action: "Yönetici olarak sonlandır", cancel: "Vazgeç") do
+      denied.each { |l| terminate_as_admin(l) }
+      refresh
+      true
+    end
+  end
+
+  pub def about : Nil
+    return unless ui = @ui
+    dialog(ui, "Port Killer", description: "Softviser'in Port Killer uygulamasının iyi ile yazılmış hali\ngithub.com/softviser/port-killer\n\niyi (iyi.dev) ve kilim ile yapıldı  ·  MIT License", action: "Tamam", cancel: "") { true }
+  end
+end
