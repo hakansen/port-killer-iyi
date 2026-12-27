@@ -3,12 +3,13 @@
 module test/ports_screen_test
 
 import std/process::{Process, ChildProcess, Redirect}
+import github.com/tuntii/kilim/kilim/button::{Button}
 import github.com/tuntii/kilim/kilim/event::{KeyDown, Key, Mods, MouseMove, MouseDown, MouseUp, MouseButton}
 import github.com/tuntii/kilim/kilim/testing::{RecordCanvas, MemoryClipboard, expect, expect_eq}
 import github.com/tuntii/kilim/kilim/ui::{Ui}
 import github.com/tuntii/kilim/kilim/widget::{Widget}
 import app/port_scan::{Listener}
-import app/ports_screen::{PortsScreen}
+import app/ports_screen::{PortsScreen, STYLE}
 import github.com/hakansen/kilim-winlook/ui/dialog::{Dialog}
 import github.com/hakansen/kilim-winlook/ui/theme::{theme}
 
@@ -23,6 +24,12 @@ def click(ui : Ui, w : Widget) : Nil
   ui.dispatch MouseDown.new(x, y, MouseButton::Left)
   ui.dispatch MouseUp.new(x, y, MouseButton::Left)
   ui.frame
+end
+
+def buttons(w : Widget?, found : Array(Button)) : Nil
+  return unless w
+  found << w if w.is_a?(Button)
+  w.children.each { |c| buttons(c, found) }
 end
 
 test "search, select, refresh, cancel, end" do
@@ -75,4 +82,21 @@ test "asks before Windows does when an administrator is needed" do
   expect ui.modal.is_a?(Dialog), "it asks"
   ui.dispatch KeyDown.new(Key::Escape, Mods.new)
   expect ui.modal.nil?, "Escape ends nothing"
+end
+
+test "About links to the original, the author, kilim and iyi" do
+  app = PortsScreen.new
+  ui = Ui.new(app.root, RecordCanvas.new, MemoryClipboard.new)
+  ui.stylesheet = theme(extra: STYLE)
+  ui.resize(544_f32, 521_f32)
+  app.ui = ui
+  opened = [] of String
+  ui.opener = ->(url : String) { opened << url; true }
+  app.about
+  ui.frame
+  found = [] of Button
+  buttons(ui.modal, found)
+  links = found.select { |b| b.classes.includes?("link") }
+  links.each { |b| click(ui, b) }
+  expect_eq opened, ["https://github.com/softviser/port-killer", "https://github.com/hakansen", "https://github.com/Tuntii/kilim", "https://iyi.dev"], "addresses"
 end

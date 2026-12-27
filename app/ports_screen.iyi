@@ -6,9 +6,25 @@ import github.com/tuntii/kilim
 import github.com/tuntii/kilim/kilim/label::{Label}
 import github.com/tuntii/kilim/kilim/widget::{Widget, Context}
 import app/port_scan::{Listener, Ended, OTHER, listeners, matching, terminate, terminate_as_admin}
+import github.com/hakansen/kilim-winlook/ui/button::{button, ButtonVariant}
 import github.com/hakansen/kilim-winlook/ui/dialog::{dialog}
 import github.com/hakansen/kilim-winlook/ui/icon::{icon_button, search_box, SearchBox, REFRESH, INFO}
 import github.com/hakansen/kilim-winlook/ui/table::{table, cell, Cell, Column, Group, Table}
+
+VERSION = "1.0.0"
+LINKS = [
+  {"Orijinali", "github.com/softviser/port-killer"},
+  {"Bu sürüm", "github.com/hakansen"},
+  {"Arayüz", "github.com/Tuntii/kilim"},
+  {"Dil", "iyi.dev"},
+]
+# For the links of the About dialog; goes to look_native.
+pub STYLE = <<-CSS
+  button.link
+    height 22
+    padding 0 6
+    color accent
+  CSS
 
 pub class PortsScreen
   # Set once the window exists; dialogs need it.
@@ -162,6 +178,15 @@ pub class PortsScreen
 
   pub def about : Nil
     return unless ui = @ui
-    dialog(ui, "Port Killer", description: "Softviser'in Port Killer uygulamasının iyi ile yazılmış hali\ngithub.com/softviser/port-killer\n\niyi (iyi.dev) ve kilim ile yapıldı  ·  MIT License", action: "Tamam", cancel: "") { true }
+    rows = LINKS.map do |what, address|
+      link = button(address, ButtonVariant::Ghost) { ui.open_url("https://#{address}"); nil }
+      link.add_class("link")
+      link.spoken_name = "#{what}: #{address}"
+      name = Kilim.label(what, muted: true)
+      name.sizing = Kilim.fixed(90)
+      Kilim.row([name, link] of Widget).as(Widget)
+    end
+    d = dialog(ui, "Port Killer #{VERSION}", [Kilim.column(rows, spacing: 8)] of Widget, description: "Softviser'in Port Killer uygulamasının iyi ile yazılmış hali. MIT lisanslıdır.", action: "Tamam", cancel: "") { true }
+    ui.focus(d.action)
   end
 end

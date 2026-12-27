@@ -4,11 +4,21 @@
 
 [Softviser](https://softviser.com.tr)'s [Port Killer](https://github.com/softviser/port-killer), written again in the [iyi](https://iyi.dev) programming language with the [kilim](https://github.com/Tuntii/kilim) GUI framework. A small Windows tray app that shows which program listens on which port, and ends stuck development servers with one click.
 
-The original is written in C# and is the one to use every day: it speaks 34 languages and has ready downloads. This version is a try at how far iyi and kilim go for a real Windows tool.
+The original is written in C# and speaks 34 languages; this one is in Turkish. It is a single file of 2.2 MB that needs nothing else installed.
 
 | Light | Dark |
 |---|---|
 | ![Port Killer in iyi, light](docs/main-light.png) | ![Port Killer in iyi, dark](docs/main-dark.png) |
+
+## Download
+
+`PortKiller-1.0.0-win-x64.exe` is on the [Releases](https://github.com/hakansen/port-killer-iyi/releases/latest) page, for 64-bit Windows 10 and 11. There is no installer: run it, and its icon appears beside the clock.
+
+The program is not code-signed, so SmartScreen may warn you the first time: **More info > Run anyway**. Windows 11 with Smart App Control turned on blocks it. To check the download against `SHA256SUMS.txt`:
+
+```powershell
+Get-FileHash .\PortKiller-1.0.0-win-x64.exe
+```
 
 ## Build
 
@@ -46,7 +56,6 @@ Measured on one Windows 10 PC with 26 open ports, original version 1.1.0. Memory
 ## Limits
 
 - The interface is in Turkish only.
-- No ready download: build it yourself.
 - Ending a service through the administrator prompt has not been tried on a real service.
 - A screen reader reads the table's headings but not its rows.
 

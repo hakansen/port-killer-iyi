@@ -4,11 +4,21 @@
 
 [Softviser](https://softviser.com.tr)'in [Port Killer](https://github.com/softviser/port-killer) uygulamasının [iyi](https://iyi.dev) programlama dili ve [kilim](https://github.com/Tuntii/kilim) arayüz kütüphanesiyle yazılmış hali. Hangi programın hangi portu dinlediğini gösteren ve takılı kalan geliştirme sunucularını tek tıkla kapatan küçük bir Windows tepsi uygulaması.
 
-Orijinali C# ile yazıldı; günlük kullanım için onu öneririz: 34 dil destekler ve hazır indirmesi vardır. Bu sürüm, iyi ve kilim ile gerçek bir Windows aracının ne kadar yapılabildiğini görmek için yazıldı.
+Orijinali C# ile yazıldı ve 34 dil destekler; bu sürüm Türkçedir. 2,2 MB'lık tek dosyadır, başka bir şey kurmak gerekmez.
 
 | Açık | Koyu |
 |---|---|
 | ![iyi ile Port Killer, açık](docs/main-light.png) | ![iyi ile Port Killer, koyu](docs/main-dark.png) |
+
+## İndirme
+
+`PortKiller-1.0.0-win-x64.exe` dosyası [Releases](https://github.com/hakansen/port-killer-iyi/releases/latest) sayfasında, 64 bit Windows 10 ve 11 için. Kurulumu yok: çalıştırınca simgesi saatin yanında belirir.
+
+Program kod imzalı değil, SmartScreen ilk açılışta uyarabilir: **Ek bilgi > Yine de çalıştır**. Akıllı Uygulama Denetimi açık olan Windows 11 programı engeller. İndirdiğin dosyayı `SHA256SUMS.txt` ile karşılaştırmak için:
+
+```powershell
+Get-FileHash .\PortKiller-1.0.0-win-x64.exe
+```
 
 ## Derleme
 
@@ -46,7 +56,6 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 ## Sınırlar
 
 - Arayüz yalnızca Türkçe.
-- Hazır indirme yok, kendin derlemen gerekir.
 - Yönetici onayıyla sonlandırma gerçek bir hizmette denenmedi.
 - Ekran okuyucu tablonun başlıklarını okur, satırlarını okumaz.
 

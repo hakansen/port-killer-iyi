@@ -9,7 +9,7 @@ module port_killer
 import github.com/tuntii/kilim
 import github.com/tuntii/kilim/kilim/event::{Key}
 import app/port_scan::{Listener}
-import app/ports_screen::{PortsScreen}
+import app/ports_screen::{PortsScreen, STYLE}
 import app/window_app::{console?}
 import github.com/hakansen/kilim-winlook/ui/tray::{Tray}
 import github.com/hakansen/kilim-winlook/ui/windows::{use_segoe_ui, look_native, to_corner, first_instance?}
@@ -24,7 +24,7 @@ def main : Int32
   app = PortsScreen.new
   win = Kilim.window("Port Killer", 560, 560, app.root, show: false, taskbar: false)
   app.ui = win.ui
-  look_native(win, 544, 521)
+  look_native(win, 544, 521, STYLE)
   win.on_top = true
   app.refresh
 
