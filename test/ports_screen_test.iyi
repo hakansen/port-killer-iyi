@@ -9,8 +9,8 @@ import github.com/tuntii/kilim/kilim/ui::{Ui}
 import github.com/tuntii/kilim/kilim/widget::{Widget}
 import app/port_scan::{Listener}
 import app/ports_screen::{PortsScreen}
-import ui/dialog::{Dialog}
-import ui/theme::{theme}
+import github.com/hakansen/kilim-winlook/ui/dialog::{Dialog}
+import github.com/hakansen/kilim-winlook/ui/theme::{theme}
 
 # Ends by itself after a minute, should the test stop half way.
 LISTEN = "$l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $l.LocalEndpoint.Port; Start-Sleep 60"

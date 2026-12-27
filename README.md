@@ -54,8 +54,9 @@ Measured on one Windows 10 PC with 26 open ports, original version 1.1.0. Memory
 
 - `port_killer.iyi`: the program, its tray icon and window
 - `app/`: the port list and the screen
-- `ui/`: a Windows look for kilim, with a table, dialog, tray icon and icon buttons. It knows nothing of ports, so you can copy it into another kilim app.
 - `test/`: `iyi test test`
+
+The table, the dialog, the tray icon and the Windows look come from [kilim-winlook](https://github.com/hakansen/kilim-winlook).
 
 ## Thanks
 

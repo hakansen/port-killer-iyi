@@ -11,8 +11,8 @@ import github.com/tuntii/kilim/kilim/event::{Key}
 import app/port_scan::{Listener}
 import app/ports_screen::{PortsScreen}
 import app/window_app::{console?}
-import ui/tray::{Tray}
-import ui/windows::{use_segoe_ui, look_native, window_icon, as_tool, to_corner, first_instance?}
+import github.com/hakansen/kilim-winlook/ui/tray::{Tray}
+import github.com/hakansen/kilim-winlook/ui/windows::{use_segoe_ui, look_native, to_corner, first_instance?}
 
 REFRESH_MS = 3000
 ICO = {{ read_file("#{__DIR__}/assets/portkiller.ico") }}
@@ -22,11 +22,10 @@ def main : Int32
   return 0 unless ENV["SHOT"]? || first_instance?("hakansen.port-killer-iyi")
   use_segoe_ui
   app = PortsScreen.new
-  win = Kilim.window("Port Killer", 560, 560, app.root, show: false)
+  win = Kilim.window("Port Killer", 560, 560, app.root, show: false, taskbar: false)
   app.ui = win.ui
   look_native(win, 544, 521)
-  window_icon(win, ICO)
-  as_tool(win)
+  win.on_top = true
   app.refresh
 
   if path = ENV["SHOT"]?

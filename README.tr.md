@@ -54,8 +54,9 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 
 - `port_killer.iyi`: program, tepsi simgesi ve pencere
 - `app/`: port listesi ve ekran
-- `ui/`: kilim için Windows görünümü; tablo, iletişim kutusu, tepsi simgesi ve ikon düğmeleri. Portlarla ilgisi yoktur, başka bir kilim uygulamasına kopyalanabilir.
 - `test/`: `iyi test test`
+
+Tablo, iletişim kutusu, tepsi simgesi ve Windows görünümü [kilim-winlook](https://github.com/hakansen/kilim-winlook) paketinden gelir.
 
 ## Teşekkürler
 

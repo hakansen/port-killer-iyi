@@ -6,9 +6,9 @@ import github.com/tuntii/kilim
 import github.com/tuntii/kilim/kilim/label::{Label}
 import github.com/tuntii/kilim/kilim/widget::{Widget, Context}
 import app/port_scan::{Listener, Ended, OTHER, listeners, matching, terminate, terminate_as_admin}
-import ui/dialog::{dialog}
-import ui/icon::{icon_button, search_box, SearchBox, REFRESH, INFO}
-import ui/table::{table, cell, Cell, Column, Group, Table}
+import github.com/hakansen/kilim-winlook/ui/dialog::{dialog}
+import github.com/hakansen/kilim-winlook/ui/icon::{icon_button, search_box, SearchBox, REFRESH, INFO}
+import github.com/hakansen/kilim-winlook/ui/table::{table, cell, Cell, Column, Group, Table}
 
 pub class PortsScreen
   # Set once the window exists; dialogs need it.
