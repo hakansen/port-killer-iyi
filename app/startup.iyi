@@ -1,0 +1,61 @@
+# What the user chose in the tray menu, kept in the registry: starting with Windows, and
+# updates. Windows only.
+
+@[Unsafe("reads and writes the user's registry through raw pointers")]
+module app/startup
+
+import std/process::{Process}
+import github.com/tuntii/kilim/kilim/win32::{wide, from_wide}
+
+@[Link("advapi32")]
+lib LibSettings
+  fun RegGetValueW(key : Void*, subkey : UInt16*, value : UInt16*, flags : UInt32, type : UInt32*, data : Void*, size : UInt32*) : Int32
+  fun RegSetKeyValueW(key : Void*, subkey : UInt16*, value : UInt16*, type : UInt32, data : Void*, size : UInt32) : Int32
+  fun RegDeleteKeyValueW(key : Void*, subkey : UInt16*, value : UInt16*) : Int32
+end
+
+RUN  = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+OWN  = "Software\\hakansen\\port-killer-iyi"
+NAME = "PortKillerIyi"
+
+# Whether Windows starts this very file; one that was moved has to be ticked again.
+pub def with_windows?(name : String = NAME) : Bool
+  read(RUN, name) == command
+end
+
+pub def start_with_windows(on : Bool, name : String = NAME) : Nil
+  on ? write(RUN, name, command) : erase(RUN, name)
+end
+
+pub def updates? : Bool
+  read(OWN, "Updates") != "off"
+end
+
+pub def update(on : Bool) : Nil
+  on ? erase(OWN, "Updates") : write(OWN, "Updates", "off")
+end
+
+def command : String
+  "\"#{Process.executable}\""
+end
+
+def user : Void*
+  Pointer(Void).new(0x80000001_u64) # HKEY_CURRENT_USER
+end
+
+def read(key : String, name : String) : String?
+  units = Array(UInt16).new(1024, 0_u16)
+  size = 2048_u32
+  found = LibSettings.RegGetValueW(user, wide(key).to_unsafe, wide(name).to_unsafe, 2_u32, # RRF_RT_REG_SZ
+    Pointer(UInt32).new(0_u64), units.to_unsafe.as(Void*), pointerof(size))
+  found == 0 ? from_wide(units.to_unsafe) : nil
+end
+
+def write(key : String, name : String, text : String) : Nil
+  units = wide(text)
+  LibSettings.RegSetKeyValueW(user, wide(key).to_unsafe, wide(name).to_unsafe, 1_u32, units.to_unsafe.as(Void*), (units.size * 2).to_u32) # REG_SZ
+end
+
+def erase(key : String, name : String) : Nil
+  LibSettings.RegDeleteKeyValueW(user, wide(key).to_unsafe, wide(name).to_unsafe)
+end

@@ -3,22 +3,33 @@
 #     iyi build --release port_killer.iyi -o PortKiller.exe
 #
 # --show opens the window at once. SHOT=<file.bmp> writes a picture of it and exits.
+# --after <pid> is what an update starts the new version with.
 
 module port_killer
 
+import std/process::{Process}
 import github.com/tuntii/kilim
 import github.com/tuntii/kilim/kilim/event::{Key}
 import app/port_scan::{Listener}
-import app/ports_screen::{PortsScreen, STYLE}
+import app/ports_screen::{PortsScreen, STYLE, VERSION}
+import app/startup::{with_windows?, start_with_windows, updates?, update}
+import app/updater::{Found, look, install, start, finish}
 import app/window_app::{console?}
 import github.com/hakansen/kilim-winlook/ui/tray::{Tray}
 import github.com/hakansen/kilim-winlook/ui/windows::{use_segoe_ui, look_native, to_corner, first_instance?}
 
 REFRESH_MS = 3000
-ICO = {{ read_file("#{__DIR__}/assets/portkiller.ico") }}
+# The network may not be up yet when Windows has just started.
+FIRST_LOOK_MS = 60_000
+LOOK_AGAIN_MS = 4 * 3_600_000
+ICO           = {{ read_file("#{__DIR__}/assets/portkiller.ico") }}
 
 def main : Int32
   console?
+  exe = Process.executable || ""
+  args = Program.args
+  updated = (i = args.index("--after")) ? (args[i + 1]? || "").to_u64? : nil
+  finish(exe, updated) if updated
   return 0 unless ENV["SHOT"]? || first_instance?("hakansen.port-killer-iyi")
   use_segoe_ui
   app = PortsScreen.new
@@ -50,6 +61,9 @@ def main : Int32
   tray.item("Yenile") { app.refresh }
   tray.item("Hakkında") { open.call; app.about }
   tray.separator
+  tray.item("Windows ile başlat", -> { with_windows? }) { start_with_windows(!with_windows?) }
+  tray.item("Otomatik güncelle", -> { updates? }) { update(!updates?) }
+  tray.separator
   tray.item("Çıkış") { win.close }
   app.on_new = ->(fresh : Array(Listener)) do
     lines = fresh.first(4).map { |l| ":#{l.port}  #{l.kind} · #{l.name} · PID #{l.pid}" }
@@ -59,7 +73,23 @@ def main : Int32
 
   win.shortcut(Key::F5, primary: false) { app.refresh }
   win.shortcut(Key::F) { win.ui.focus(app.search) }
-  win.every(REFRESH_MS) { app.refresh; count.call }
+  ready = false
+  restart = false
+  found = win.inbox(Found) do |f|
+    ready = f.saved
+    tray.notify("Yeni sürüm: #{f.version}", "Güncelleme kurulamadı: programın klasörüne yazılamıyor.") unless f.saved
+    nil
+  end
+  win.every(REFRESH_MS) do
+    app.refresh
+    count.call
+    # Not while the user looks at the window.
+    if ready && !win.visible? && updates?
+      ready = false
+      restart = install(exe)
+      win.close if restart
+    end
+  end
   # Closing the window only hides it; "Çıkış" in the tray ends the program. Without a tray
   # icon there would be no way back to it.
   win.on_close do
@@ -67,9 +97,26 @@ def main : Int32
     win.hide
     false
   end
-  open.call if Program.args.includes?("--show") || !tray.shown
-  win.run
+  tray.notify("Port Killer güncellendi", "Sürüm #{VERSION} çalışıyor.") if updated
+  open.call if args.includes?("--show") || !tray.shown
+  group do |g|
+    looking = g.spawn(unit: :new) do
+      wait = FIRST_LOOK_MS
+      until sleep(wait).is_a?(Cancelled)
+        f = updates? ? look(exe, VERSION) : nil
+        found.send(f) if f
+        break if f && f.saved
+        wait = LOOK_AGAIN_MS
+      end
+      nil
+    end
+    win.run
+    g.cancel_children
+    # Read, so that a failure in it does not end the program with an error.
+    looking.value
+  end
   tray.remove
+  start(exe) if restart
   0
 end
 

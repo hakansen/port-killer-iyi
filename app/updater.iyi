@@ -1,0 +1,133 @@
+# Looks for a newer release on GitHub, downloads it beside the program and puts it in its
+# place. Windows lets a running program's file be renamed, though not written over.
+
+@[Unsafe("renames, starts and waits for programs through Windows' own calls")]
+module app/updater
+
+import std/digest::{SHA256}
+import std/file::{File}
+import std/json::{JSON, Any}
+import std/process::{Process}
+import std/semantic_version::{SemanticVersion}
+import github.com/tuntii/kilim/kilim/win32::{wide}
+
+@[Link("kernel32")]
+lib LibUpdate
+  fun MoveFileExW(oldpath : UInt16*, newpath : UInt16*, flags : UInt32) : Int32
+  fun DeleteFileW(name : UInt16*) : Int32
+  fun OpenProcess(access : UInt32, inherit : Int32, pid : UInt32) : Void*
+  fun WaitForSingleObject(h_handle : Void*, dw_milliseconds : Int32) : Int32
+  fun CloseHandle(handle : Void*) : Int32
+  fun CreateProcessW(application : UInt16*, command_line : UInt16*, process_attributes : Void*, thread_attributes : Void*, inherit_handles : Int32, creation_flags : Int32, environment : Void*, current_directory : UInt16*, startup_info : Void*, process_information : Void*) : Int32
+  fun GetExitCodeProcess(process : Void*, code : Int32*) : Int32
+end
+
+@[Link("shell32")]
+lib LibStart
+  fun ShellExecuteW(window : Void*, verb : UInt16*, file : UInt16*, args : UInt16*, dir : UInt16*, show : Int32) : Void*
+end
+
+pub LATEST = "https://api.github.com/repos/hakansen/port-killer-iyi/releases/latest"
+# The program's file in each release.
+ASSET = "PortKiller.exe"
+
+pub struct Release
+  getter version : String
+  getter url : String
+  getter digest : String
+
+  def initialize(@version : String, @url : String, @digest : String)
+  end
+end
+
+pub struct Found
+  getter version : String
+  # False when the program's folder cannot be written to.
+  getter saved : Bool
+
+  def initialize(@version : String, @saved : Bool)
+  end
+end
+
+# The release in GitHub's answer, if it is newer than `version` and has the program with
+# its checksum.
+pub def newer(answer : String, version : String) : Release?
+  return unless (json = JSON.parse?(answer)) && (tag = text(json, "tag_name"))
+  tag = tag.lchop('v')
+  return unless (theirs = SemanticVersion.parse?(tag)) && (ours = SemanticVersion.parse?(version))
+  return unless (theirs <=> ours) > 0
+  return unless (assets = json["assets"]?) && (list = assets.as_a?)
+  return unless file = list.find { |a| text(a, "name") == ASSET }
+  return unless (url = text(file, "browser_download_url")) && (digest = text(file, "digest"))
+  Release.new(tag, url, digest)
+end
+
+def text(json : Any, key : String) : String?
+  (v = json[key]?) ? v.as_s? : nil
+end
+
+# Leaves a newer version in "<exe>.new". Null when there is none, or it could not be had
+# whole; for a task of its own, as it waits for the network.
+pub def look(exe : String, version : String) : Found?
+  answer = "#{ENV["TEMP"]? || "."}\\port-killer-iyi.json"
+  return unless curl(LATEST, answer) == 0
+  json = File.read?(answer)
+  return unless json.is_a?(String) && (release = newer(json, version))
+  code = curl(release.url, "#{exe}.new")
+  return Found.new(release.version, false) if code == 23 # CURLE_WRITE_ERROR
+  return unless code == 0
+  program = File.read?("#{exe}.new")
+  return unless program.is_a?(String) && "sha256:#{SHA256.hexdigest(program)}" == release.digest
+  Found.new(release.version, true)
+end
+
+# Its exit code, from Windows' own curl: std/http would add 1.7 MB to the program, and
+# std/process would show a console window.
+def curl(url : String, file : String) : Int32
+  tool = "#{ENV["SystemRoot"]? || "C:\\Windows"}\\System32\\curl.exe"
+  line = wide("curl -sfL --proto =https -m 120 -A port-killer-iyi -o \"#{file}\" \"#{url}\"")
+  none = Pointer(Void).new(0_u64)
+  startup = Array(UInt64).new(13, 0_u64) # STARTUPINFOW, its size first
+  startup[0] = 104_u64
+  made = Array(UInt64).new(3, 0_u64)                                                                           # PROCESS_INFORMATION: process, thread, their ids
+  return -1 if LibUpdate.CreateProcessW(wide(tool).to_unsafe, line.to_unsafe, none, none, 0, 0x08000000, none, # CREATE_NO_WINDOW
+                 Pointer(UInt16).new(0_u64), startup.to_unsafe.as(Void*), made.to_unsafe.as(Void*)) == 0
+  process = Pointer(Void).new(made[0])
+  LibUpdate.CloseHandle(Pointer(Void).new(made[1]))
+  code = -1
+  # Cancelled when the program ends meanwhile; curl then ends by itself.
+  while LibUpdate.WaitForSingleObject(process, 0) != 0
+    break if sleep(200).is_a?(Cancelled)
+  end
+  LibUpdate.GetExitCodeProcess(process, pointerof(code)) if LibUpdate.WaitForSingleObject(process, 0) == 0
+  LibUpdate.CloseHandle(process)
+  code
+end
+
+# Puts "<exe>.new" in the place of the running program, which goes on as "<exe>.old".
+pub def install(exe : String) : Bool
+  return false unless move(exe, "#{exe}.old")
+  return true if move("#{exe}.new", exe)
+  move("#{exe}.old", exe)
+  false
+end
+
+# The new one waits until this program has ended.
+pub def start(exe : String) : Nil
+  none = Pointer(UInt16).new(0_u64)
+  LibStart.ShellExecuteW(Pointer(Void).new(0_u64), none, wide(exe).to_unsafe, wide("--after #{Process.pid}").to_unsafe, none, 1) # SW_SHOWNORMAL
+end
+
+# In the new one: waits for the old one to end, and clears it away.
+pub def finish(exe : String, pid : UInt64) : Nil
+  h = LibUpdate.OpenProcess(0x100000_u32, 0, pid.to_u32) # SYNCHRONIZE
+  if h.address != 0
+    LibUpdate.WaitForSingleObject(h, 10_000)
+    LibUpdate.CloseHandle(h)
+  end
+  LibUpdate.DeleteFileW(wide("#{exe}.old").to_unsafe)
+end
+
+def move(from : String, to : String) : Bool
+  LibUpdate.MoveFileExW(wide(from).to_unsafe, wide(to).to_unsafe, 1_u32) != 0 # MOVEFILE_REPLACE_EXISTING
+end

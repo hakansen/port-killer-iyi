@@ -4,7 +4,7 @@
 
 [Softviser](https://softviser.com.tr)'in [Port Killer](https://github.com/softviser/port-killer) uygulamasının [iyi](https://iyi.dev) programlama dili ve [kilim](https://github.com/Tuntii/kilim) arayüz kütüphanesiyle yazılmış hali. Hangi programın hangi portu dinlediğini gösteren ve takılı kalan geliştirme sunucularını tek tıkla kapatan küçük bir Windows tepsi uygulaması.
 
-Orijinali C# ile yazıldı ve 34 dil destekler; bu sürüm Türkçedir. 2,2 MB'lık tek dosyadır, başka bir şey kurmak gerekmez.
+Orijinali C# ile yazıldı ve 34 dil destekler; bu sürüm Türkçedir. 2,5 MB'lık tek dosyadır, başka bir şey kurmak gerekmez.
 
 | Açık | Koyu |
 |---|---|
@@ -12,12 +12,12 @@ Orijinali C# ile yazıldı ve 34 dil destekler; bu sürüm Türkçedir. 2,2 MB'l
 
 ## İndirme
 
-`PortKiller-1.0.0-win-x64.exe` dosyası [Releases](https://github.com/hakansen/port-killer-iyi/releases/latest) sayfasında, 64 bit Windows 10 ve 11 için. Kurulumu yok: çalıştırınca simgesi saatin yanında belirir.
+`PortKiller.exe` dosyası [Releases](https://github.com/hakansen/port-killer-iyi/releases/latest) sayfasında, 64 bit Windows 10 ve 11 için. Kurulumu yok: çalıştırınca simgesi saatin yanında belirir.
 
 Program kod imzalı değil, SmartScreen ilk açılışta uyarabilir: **Ek bilgi > Yine de çalıştır**. Akıllı Uygulama Denetimi açık olan Windows 11 programı engeller. İndirdiğin dosyayı `SHA256SUMS.txt` ile karşılaştırmak için:
 
 ```powershell
-Get-FileHash .\PortKiller-1.0.0-win-x64.exe
+Get-FileHash .\PortKiller.exe
 ```
 
 ## Derleme
@@ -40,6 +40,8 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 - Windows yönetici izni isterse (hizmetlerde olduğu gibi) Windows'un kendi onayıyla devam etmeyi önerir. Uygulamanın kendisi yönetici olarak çalışmaz.
 - 3 saniyede bir yenilenir, yeni port açılınca bildirim gönderir.
 - Port, ad, PID ve adrese göre arar. F5 yeniler, Ctrl+F aramaya gider.
+- Tepsi menüsündeki "Windows ile başlat" işaretlenince Windows'la birlikte açılır. Başta kapalıdır.
+- Kendini günceller: 4 saatte bir buradaki yeni [sürüme](https://github.com/hakansen/port-killer-iyi/releases/latest) bakar, indirdiği dosyanın SHA-256 özetini doğrular ve penceresi kapalıyken yeni sürüme geçer. Tepsi menüsündeki "Otomatik güncelle" ile kapatılır. 1.0.0 sürümünde bu özellik yok, onu bir kez elle değiştir.
 - Windows'un açık/koyu moduna ve vurgu rengine uyar.
 
 ## Orijinaliyle karşılaştırma
@@ -48,7 +50,7 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 
 | | iyi | .NET 8, kurulu .NET ister | .NET 8, tek dosya |
 |---|---|---|---|
-| Program dosyası | 2,2 MB | 0,46 MB | 66,5 MB |
+| Program dosyası | 2,5 MB | 0,46 MB | 66,5 MB |
 | Açılış (ilk çalıştırma hariç) | yaklaşık 70 ms | 95-115 ms | 210-240 ms |
 | Tepside bellek | 6 MB | 11 MB | 43 MB |
 | Pencere açıkken bellek | 26 MB | 13-14 MB | 45 MB |

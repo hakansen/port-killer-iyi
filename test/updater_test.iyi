@@ -1,0 +1,34 @@
+module test/updater_test
+
+import std/file::{File}
+import github.com/tuntii/kilim/kilim/testing::{expect, expect_eq}
+import app/updater::{newer, install}
+
+SUM = "8fc5854a90e099378b91b50b4a9ba882e9c303138564e83f15c6f6074525ccad"
+
+def answer(tag : String, name : String = "PortKiller.exe", digest : String = "\"sha256:#{SUM}\"") : String
+  "{\"tag_name\":\"#{tag}\",\"assets\":[{\"name\":\"LICENSE\"},{\"name\":\"#{name}\",\"browser_download_url\":\"https://x/#{name}\",\"digest\":#{digest}}]}"
+end
+
+test "only a newer release with the program and its checksum" do
+  r = newer(answer("v1.10.0"), "1.9.0")
+  expect !r.nil? && r.version == "1.10.0" && r.digest == "sha256:#{SUM}" && r.url == "https://x/PortKiller.exe", "1.10 is newer than 1.9"
+  expect newer(answer("v1.9.0"), "1.9.0").nil?, "the same one"
+  expect newer(answer("v1.8.9"), "1.9.0").nil?, "an older one"
+  expect newer(answer("v2.0.0", "other.exe"), "1.9.0").nil?, "without the program"
+  expect newer(answer("v2.0.0", digest: "null"), "1.9.0").nil?, "without a checksum"
+  expect newer("{\"message\":\"rate limit\"}", "1.9.0").nil?, "a refusal"
+  expect newer("<html>", "1.9.0").nil?, "no JSON"
+end
+
+test "the new file takes the place, and the old one comes back when there is none" do
+  exe = "updater_test.tmp"
+  File.write(exe, "old")
+  File.write("#{exe}.new", "new")
+  expect install(exe), "installed"
+  expect_eq File.read(exe), "new", "in its place"
+  expect_eq File.read("#{exe}.old"), "old", "kept beside it"
+  expect !install(exe), "nothing to install"
+  expect_eq File.read(exe), "new", "back where it was"
+  File.delete(exe)
+end
