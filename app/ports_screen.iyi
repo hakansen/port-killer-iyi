@@ -21,8 +21,8 @@ LINKS = [
 # For the links of the About dialog; goes to look_native.
 pub STYLE = <<-CSS
   button.link
-    height 22
-    padding 0 6
+    height 18
+    padding 0 5
     color accent
   CSS
 
@@ -59,7 +59,7 @@ pub class PortsScreen
         @search,
         icon_button(REFRESH, "Yenile") { refresh },
         icon_button(INFO, "Hakkında") { about },
-      ] of Widget, spacing: 6, style: "padding 10 12 10 12"),
+      ] of Widget, spacing: 5, style: "padding 8 10 8 10"),
       @table,
       Kilim.row([@status] of Widget, classes: "status-bar"),
     ] of Widget)
@@ -183,10 +183,10 @@ pub class PortsScreen
       link.add_class("link")
       link.spoken_name = "#{what}: #{address}"
       name = Kilim.label(what, muted: true)
-      name.sizing = Kilim.fixed(90)
+      name.sizing = Kilim.fixed(72)
       Kilim.row([name, link] of Widget).as(Widget)
     end
-    d = dialog(ui, "Port Killer #{VERSION}", [Kilim.column(rows, spacing: 8)] of Widget, description: "Softviser'in Port Killer uygulamasının iyi ile yazılmış hali. MIT lisanslıdır.", action: "Tamam", cancel: "") { true }
+    d = dialog(ui, "Port Killer #{VERSION}", [Kilim.column(rows, spacing: 6)] of Widget, description: "Softviser'in Port Killer uygulamasının iyi ile yazılmış hali. MIT lisanslıdır.", action: "Tamam", cancel: "") { true }
     ui.focus(d.action)
   end
 end
