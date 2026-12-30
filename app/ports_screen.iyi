@@ -5,25 +5,40 @@ module app/ports_screen
 import github.com/tuntii/kilim
 import github.com/tuntii/kilim/kilim/label::{Label}
 import github.com/tuntii/kilim/kilim/widget::{Widget, Context}
-import app/port_scan::{Listener, Ended, OTHER, listeners, matching, terminate, terminate_as_admin}
+import github.com/tuntii/kilim/kilim/menu::{MenuItem}
+import github.com/tuntii/kilim/kilim/table::{Table}
+import app/port_table::{PortTable}
+import app/port_scan::{Listener, Ended, listeners, terminate, terminate_as_admin}
 import github.com/hakansen/kilim-winlook/ui/button::{button, ButtonVariant}
 import github.com/hakansen/kilim-winlook/ui/dialog::{dialog}
 import github.com/hakansen/kilim-winlook/ui/icon::{icon_button, search_box, SearchBox, REFRESH, INFO}
-import github.com/hakansen/kilim-winlook/ui/table::{table, cell, Cell, Column, Group, Table}
 
-pub VERSION = "1.1.0"
+pub VERSION = "1.2.0"
 LINKS   = [
   {"Orijinali", "github.com/softviser/port-killer"},
   {"Bu sürüm", "github.com/hakansen"},
   {"Arayüz", "github.com/Tuntii/kilim"},
   {"Dil", "iyi.dev"},
 ]
-# For the links of the About dialog; goes to look_native.
+# The links of the About dialog, and the table at the sizes of the rest; goes to look_native.
 pub STYLE = <<-CSS
   button.link
     height 18
     padding 0 5
     color accent
+
+  table-heading
+    height 30
+    padding 0 6
+    background button-bg
+    border-color line
+
+  table-rows::row
+    height 26
+    padding 0 6
+
+  .crosses
+    color danger-text
   CSS
 
 pub class PortsScreen
@@ -31,26 +46,35 @@ pub class PortsScreen
   property ui : Context? = nil
   # Ports that were not there at the last look; not called for the first one.
   property on_new : (Array(Listener) -> Nil)? = nil
-  getter table : Table
+  getter ports : PortTable
   getter search : SearchBox
   getter status : Label
   getter all : Array(Listener) = [] of Listener
-  @shown : Array(Listener) = [] of Listener
-  # The programs of each group on the screen, one listener for each.
-  @groups : Array(Array(Listener)) = [] of Array(Listener)
-  @titles : Array(String) = [] of String
   @known : Array(Int32)? = nil
 
   def initialize
     @status = Kilim.label("", muted: true)
-    @table = table([
-      Column.new("Port", 14_f32, bold: true), Column.new("Uygulama", 34_f32),
-      Column.new("PID", 14_f32), Column.new("Adres", 38_f32, muted: true),
-    ], [] of Array(Cell))
+    @ports = PortTable.new([
+      Kilim.table_column("Port", 13_f32), Kilim.table_column("Tür", 19_f32),
+      Kilim.table_column("Uygulama", 28_f32), Kilim.table_column("PID", 13_f32),
+      Kilim.table_column("Adres", 27_f32),
+    ], ->(i : Int32) { ask_kill(@all[i]) })
     @search = search_box("Ara")
-    @search.on_change = ->(s : String) { apply }
-    @table.on_action = ->(i : Int32) { ask_kill(@shown[i]) }
-    @table.on_group_action = ->(g : Int32) { ask_kill_all(g) }
+    @search.on_change = ->(s : String) { filter }
+    @ports.menu = Kilim.menu do
+      rows = [] of MenuItem
+      if l = chosen
+        rows << Kilim.menu_item("Sonlandır", -> { ask_kill(l) }, shortcut: "Del")
+        same = programs(l.kind)
+        # Other programs have nothing to do with each other, so they are not ended together.
+        rows << Kilim.menu_item("Tümünü öldür: #{l.kind} (#{same.size})", -> { ask_kill_all(l.kind, same) }) if l.dev? && same.size > 1
+      end
+      rows
+    end
+  end
+
+  pub def table : Table
+    @ports.table
   end
 
   pub def root : Widget
@@ -60,7 +84,7 @@ pub class PortsScreen
         icon_button(REFRESH, "Yenile") { refresh },
         icon_button(INFO, "Hakkında") { about },
       ] of Widget, spacing: 5, style: "padding 8 10 8 10"),
-      @table,
+      @ports,
       Kilim.row([@status] of Widget, classes: "status-bar"),
     ] of Widget)
   end
@@ -69,8 +93,7 @@ pub class PortsScreen
     found = listeners
     if found.is_a?(String)
       # What is on the screen is old now; better none than a wrong one to end.
-      @all = [] of Listener
-      apply
+      show([] of Listener)
       @status.text = found
       return
     end
@@ -81,50 +104,56 @@ pub class PortsScreen
       f.call(fresh) unless fresh.empty?
     end
     same = found.size == @all.size && (0...found.size).to_a.all? { |i| found[i].same?(@all[i]) && found[i].address == @all[i].address }
-    @all = found
     # Nothing new: the rows stay as they are under the pointer.
-    apply unless same && before
+    show(found) unless same && before
   end
 
-  # The rows that match the search, in their groups; what is selected stays so while it is there.
-  pub def apply : Nil
+  # What is selected stays so while it is there.
+  pub def show(found : Array(Listener)) : Nil
     old = chosen
-    old_group = (g = @table.selected_group) ? @titles[g]? : nil
-    @shown = matching(@all, @search.text)
-    @groups = [] of Array(Listener)
-    @titles = [] of String
-    groups = [] of Group
-    from = 0
-    while from < @shown.size
-      kind = @shown[from].kind
-      upto = from
-      programs = [] of Listener
-      while upto < @shown.size && @shown[upto].kind == kind
-        l = @shown[upto]
-        programs << l if programs.none? { |x| x.pid == l.pid }
-        upto += 1
-      end
-      # Other programs have nothing to do with each other, so they are not ended together.
-      all_at_once = kind != OTHER && programs.size > 1
-      groups << Group.new("#{kind}  (#{upto - from})", upto - from, all_at_once ? "Tümünü öldür" : "", kind == OTHER)
-      @titles << kind
-      @groups << programs
-      from = upto
+    @all = found
+    table.rows = found.map { |l| [Kilim.cell(l.port.to_s, l.port.to_f64), Kilim.cell(l.kind), Kilim.cell(l.name), Kilim.cell(l.pid.to_s, l.pid.to_f64), Kilim.cell(l.address)] }
+    table.selected = found.index { |l| l.same?(old) } if old
+    count
+  end
+
+  # The rows that match the search; ":3000" is "3000".
+  pub def filter : Nil
+    table.filter = @search.text.strip.lstrip(':')
+    count
+  end
+
+  def shown : Array(Listener)
+    table.order.map { |i| @all[i] }
+  end
+
+  # The programs of a kind on the screen, one listener for each.
+  def programs(kind : String) : Array(Listener)
+    found = [] of Listener
+    shown.each { |l| found << l if l.kind == kind && found.none? { |x| x.pid == l.pid } }
+    found
+  end
+
+  def count : Nil
+    now = shown
+    if now.empty?
+      @status.text = "Dinlenen port yok"
+      return
     end
-    groups << Group.new("Dinlenen port yok", 0, muted: true) if groups.empty?
-    @table.fill(@shown.map { |l| [cell(l.port.to_s, l.port.to_f64), cell(l.name), cell(l.pid.to_s, l.pid.to_f64), cell(l.address)] }, groups)
-    if old
-      @table.selected = @shown.index { |l| l.same?(old) }
-    elsif old_group
-      @table.selected_group = @titles.index(old_group)
-    end
-    counts = ["Süreç: #{@shown.map { |l| l.pid }.uniq.size}", "Port: #{@shown.size}"]
-    @titles.each_with_index { |t, i| counts << "#{t}: #{@groups[i].size}" unless t == OTHER }
+    counts = ["Süreç: #{now.map { |l| l.pid }.uniq.size}", "Port: #{now.size}"]
+    now.select { |l| l.dev? }.map { |l| l.kind }.uniq.sorted.each { |k| counts << "#{k}: #{programs(k).size}" }
     @status.text = counts.join("  ·  ")
   end
 
   pub def chosen : Listener?
-    (i = @table.selected) ? @shown[i]? : nil
+    (i = table.selected) ? @all[i]? : nil
+  end
+
+  # Delete does it.
+  pub def kill_chosen : Nil
+    if l = chosen
+      ask_kill(l)
+    end
   end
 
   # A development tool is ended at once, anything else after a question.
@@ -137,11 +166,11 @@ pub class PortsScreen
     end
   end
 
-  def ask_kill_all(g : Int32) : Nil
-    return unless (ui = @ui) && (programs = @groups[g]?)
-    pids = programs.map { |l| l.pid.to_s }.join(", ")
-    dialog(ui, "Port Killer", description: "#{@titles[g]} · PID #{pids}\n\nBu süreçlerin tümü sonlandırılsın mı?", action: "Evet", cancel: "Hayır", destructive: true) do
-      finish(programs)
+  def ask_kill_all(kind : String, targets : Array(Listener)) : Nil
+    return unless ui = @ui
+    pids = targets.map { |l| l.pid.to_s }.join(", ")
+    dialog(ui, "Port Killer", description: "#{kind} · PID #{pids}\n\nBu süreçlerin tümü sonlandırılsın mı?", action: "Evet", cancel: "Hayır", destructive: true) do
+      finish(targets)
       true
     end
   end

@@ -3,7 +3,7 @@ module test/port_scan_test
 import std/process::{Process, Redirect}
 import std/socket::{IyiSocket}
 import github.com/tuntii/kilim/kilim/testing::{expect, expect_eq}
-import app/port_scan::{Listener, Ended, listeners, matching, terminate, end_process}
+import app/port_scan::{Listener, Ended, listeners, terminate, end_process}
 
 test "finds a port this program listens on" do
   server = IyiSocket.listen("127.0.0.1", 0)
@@ -16,14 +16,6 @@ test "finds a port this program listens on" do
     expect all.all? { |l| l.port >= 1024 && l.name.downcase != "svchost" }, "no system ports or processes"
   end
   server.close
-end
-
-test "search: port with a colon, name in any case, group" do
-  all = [Listener.new(3000, 10_u32, "node", "[::1]"), Listener.new(5432, 11_u32, "postgres", "127.0.0.1"), Listener.new(8080, 12_u32, "Kasa", "0.0.0.0")]
-  expect_eq matching(all, " :3000 ").map { |l| l.pid }, [10_u32], "port"
-  expect_eq matching(all, "KASA").map { |l| l.pid }, [12_u32], "case"
-  expect_eq matching(all, "node.js").map { |l| l.pid }, [10_u32], "group"
-  expect_eq matching(all, "").size, 3, "all"
 end
 
 test "ends a program, but not one that no longer has the port" do

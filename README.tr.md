@@ -35,8 +35,8 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 
 ## Ne yapar
 
-- Dinlenen TCP portlarını programa göre gruplar, geliştirme araçları üsttedir.
-- ✕ ya da Delete programı sonlandırır. Geliştirme aracı olmayanlar için önce sorar. "Tümünü öldür" gruptaki bütün programları kapatır.
+- Dinlenen TCP portlarını program türüyle listeler, geliştirme araçları üsttedir. Başlığa tıklayınca sıralar, kenarı sürüklenince sütun genişler.
+- ✕ ya da Delete programı sonlandırır. Geliştirme aracı olmayanlar için önce sorar. Sağ tık menüsündeki "Tümünü öldür" o türdeki bütün programları kapatır.
 - Windows yönetici izni isterse (hizmetlerde olduğu gibi) Windows'un kendi onayıyla devam etmeyi önerir. Uygulamanın kendisi yönetici olarak çalışmaz.
 - 3 saniyede bir yenilenir, yeni port açılınca bildirim gönderir.
 - Port, ad, PID ve adrese göre arar. F5 yeniler, Ctrl+F aramaya gider.
@@ -59,7 +59,7 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 
 - Arayüz yalnızca Türkçe.
 - Yönetici onayıyla sonlandırma gerçek bir hizmette denenmedi.
-- Ekran okuyucu tablonun başlıklarını okur, satırlarını okumaz.
+- Ekran okuyucu satırları okur, ✕ düğmesini ise yalnızca satır menüsündeki "Sonlandır" olarak okur.
 
 ## Kod
 
@@ -67,7 +67,7 @@ iyi build --release port_killer.iyi -o PortKiller.exe
 - `app/`: port listesi ve ekran
 - `test/`: `iyi test test`
 
-Tablo, iletişim kutusu, tepsi simgesi ve Windows görünümü [kilim-winlook](https://github.com/hakansen/kilim-winlook) paketinden gelir.
+Tablo [kilim](https://github.com/Tuntii/kilim)'in kendi tablosudur. İletişim kutusu, tepsi simgesi ve Windows görünümü [kilim-winlook](https://github.com/hakansen/kilim-winlook) paketinden gelir.
 
 ## Teşekkürler
 

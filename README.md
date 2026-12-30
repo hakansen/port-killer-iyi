@@ -35,8 +35,8 @@ Without `--show` it starts in the tray. Closing the window leaves it there; "Ç�
 
 ## What it does
 
-- Groups listening TCP ports by program, development tools first.
-- ✕ or Delete ends a program. It asks first for anything that is not a development tool. "Tümünü öldür" ends all programs of a group.
+- Lists listening TCP ports with the kind of program behind each, development tools first. A press on a heading sorts, dragging its edge resizes the column.
+- ✕ or Delete ends a program. It asks first for anything that is not a development tool. "Tümünü öldür" in the right-click menu ends all programs of that kind.
 - When Windows wants an administrator for it, as for a service, it offers to go on through Windows' own prompt. The app itself never runs as administrator.
 - Looks for changes every 3 seconds and tells you about new ports.
 - Search by port, name, PID or address. F5 refreshes, Ctrl+F goes to the search.
@@ -59,7 +59,7 @@ Measured on one Windows 10 PC with 26 open ports, original version 1.1.0. Memory
 
 - The interface is in Turkish only.
 - Ending a service through the administrator prompt has not been tried on a real service.
-- A screen reader reads the table's headings but not its rows.
+- A screen reader reads the rows, but the ✕ only as "Sonlandır" in the row's menu.
 
 ## Code
 
@@ -67,7 +67,7 @@ Measured on one Windows 10 PC with 26 open ports, original version 1.1.0. Memory
 - `app/`: the port list, the screen, updates and starting with Windows
 - `test/`: `iyi test test`
 
-The table, the dialog, the tray icon and the Windows look come from [kilim-winlook](https://github.com/hakansen/kilim-winlook).
+The table is [kilim](https://github.com/Tuntii/kilim)'s own. The dialog, the tray icon and the Windows look come from [kilim-winlook](https://github.com/hakansen/kilim-winlook).
 
 ## Thanks
 

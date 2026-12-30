@@ -1,0 +1,134 @@
+# kilim's table of ports, with what it has no place for: a ✕ at the end of each row that
+# ends the row's program with one click.
+
+module app/port_table
+
+import std/float
+import github.com/tuntii/kilim
+import github.com/tuntii/kilim/kilim/canvas::{Canvas}
+import github.com/tuntii/kilim/kilim/event::{Event, MouseDown, MouseUp, Wheel}
+import github.com/tuntii/kilim/kilim/geom::{Rect, Size}
+import github.com/tuntii/kilim/kilim/style::{Cursor}
+import github.com/tuntii/kilim/kilim/table::{Table, Column}
+import github.com/tuntii/kilim/kilim/widget::{Widget, Context, Sizing}
+import github.com/hakansen/kilim-winlook/ui/icon::{draw_icon, CLOSE}
+
+# Lies over the table's last column, which has no text.
+class Crosses < Widget
+  def initialize(@table : Table, @on_kill : Int32 -> Nil)
+    add_class("crosses")
+  end
+
+  pub def preferred(c : Canvas) : Size
+    Size.new(0_f32, 0_f32)
+  end
+
+  pub def keeps_focus? : Bool
+    true
+  end
+
+  pub def pointer_move(x : Float32, y : Float32) : Bool
+    was = @over
+    @over = @table.body.row_under(y)
+    @over != was
+  end
+
+  pub def pointer_shape : Cursor
+    @over ? Cursor::Pointer : Cursor::Default
+  end
+
+  pub def draw(c : Canvas) : Nil
+    c.push_clip(bounds)
+    @table.body.size.times do |i|
+      row = @table.body.row_bounds(i)
+      r = Rect.new(bounds.x, row.y, bounds.w, row.h)
+      next if r.y + r.h <= bounds.y
+      break if r.y >= bounds.y + bounds.h
+      c.fill_rect(r, c.palette.button_hover) if hovered && i == @over
+      draw_icon(c, CLOSE, r, style.color, 11_f32)
+    end
+    c.pop_clip
+  end
+
+  pub def handle(e : Event, ui : Context) : Bool
+    case e
+    when MouseDown
+      return false unless e.button.left? && (i = @table.body.row_under(e.y))
+      ui.focus(@table.body)
+      @table.body.choose(i)
+      @held = @table.selected
+      true
+    when MouseUp
+      row = @held
+      @held = nil
+      # As with a button, letting go somewhere else takes it back.
+      i = bounds.contains?(e.x, e.y) ? @table.body.row_under(e.y) : nil
+      @on_kill.call(row) if row && i && @table.order[i] == row
+      true
+    else
+      false
+    end
+  end
+
+  @over : Int32? = nil
+  @held : Int32? = nil
+end
+
+pub class PortTable < Widget
+  getter table : Table
+  getter crosses : Widget
+
+  # `on_kill` gets the row's number in `table.rows`.
+  def initialize(columns : Array(Column), on_kill : Int32 -> Nil)
+    @table = Kilim.table(columns + [Kilim.table_column("", 7_f32)])
+    @last = columns.size
+    @crosses = Crosses.new(@table, on_kill)
+    @table.parent = self
+    @crosses.parent = self
+    self.sizing = Sizing.fill
+  end
+
+  pub def children : Array(Widget)
+    [@table, @crosses] of Widget
+  end
+
+  pub def preferred(c : Canvas) : Size
+    @table.cached_preferred(c)
+  end
+
+  pub def layout(r : Rect, c : Canvas) : Nil
+    @bounds = r
+    @table.place(r, c)
+    rows = @table.body.bounds
+    x = @table.edge(@last, rows.w)
+    @crosses.place(Rect.new(rows.x + x, view.y, rows.w - x, view.h), c)
+  end
+
+  pub def draw(c : Canvas) : Nil
+    children.each { |w| w.paint(c) }
+  end
+
+  # The wheel over the ✕s, which are not in the part that scrolls.
+  pub def handle(e : Event, ui : Context) : Bool
+    e.is_a?(Wheel) ? scroll.handle(e, ui) : false
+  end
+
+  # A right click selects the row its menu is for.
+  pub def menu_press(x : Float32, y : Float32) : Bool
+    @table.body.menu_press(x, y)
+  end
+
+  pub def menu_anchor : Rect?
+    @table.body.menu_anchor
+  end
+
+  def scroll : Widget
+    @table.body.parent.as(Widget)
+  end
+
+  def view : Rect
+    scroll.bounds
+  end
+
+  @last : Int32
+end

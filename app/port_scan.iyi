@@ -28,7 +28,7 @@ lib LibElevate
   fun ShellExecuteW(window : Void*, verb : UInt16*, file : UInt16*, args : UInt16*, dir : UInt16*, show : Int32) : Void*
 end
 
-pub OTHER = "Diğer uygulamalar"
+pub OTHER = "Diğer"
 FIRST_USER_PORT = 1024
 
 DEV_TOOLS = {
@@ -101,13 +101,6 @@ def order(a : Listener, b : Listener) : Int32
   d = a.kind <=> b.kind
   d = a.port <=> b.port if d == 0
   d == 0 ? a.pid <=> b.pid : d
-end
-
-# Those whose port, PID, name, group or address has the text in it; ":3000" is "3000".
-pub def matching(all : Array(Listener), text : String) : Array(Listener)
-  q = text.strip.lstrip(':').downcase
-  return all if q.empty?
-  all.select { |l| "#{l.port} #{l.pid} #{l.name} #{l.kind} #{l.address}".downcase.includes?(q) }
 end
 
 pub enum Ended

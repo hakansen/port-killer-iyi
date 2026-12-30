@@ -4,7 +4,7 @@ module test/ports_screen_test
 
 import std/process::{Process, ChildProcess, Redirect}
 import github.com/tuntii/kilim/kilim/button::{Button}
-import github.com/tuntii/kilim/kilim/event::{KeyDown, Key, Mods, MouseMove, MouseDown, MouseUp, MouseButton}
+import github.com/tuntii/kilim/kilim/event::{KeyDown, Key, Mods, MouseMove, MouseDown, MouseUp, MouseButton, Wheel}
 import github.com/tuntii/kilim/kilim/testing::{RecordCanvas, MemoryClipboard, expect, expect_eq}
 import github.com/tuntii/kilim/kilim/ui::{Ui}
 import github.com/tuntii/kilim/kilim/widget::{Widget}
@@ -43,11 +43,12 @@ test "search, select, refresh, cancel, end" do
   ui.stylesheet = theme
   ui.resize(760_f32, 560_f32)
   app.ui = ui
+  ui.shortcut(Key::Delete, primary: false) { app.kill_chosen }
   app.refresh
 
   app.search.text = ":#{port}"
-  app.apply
-  expect_eq app.table.body.rows.size, 1, "one row"
+  app.filter
+  expect_eq app.table.order.size, 1, "one row"
   ui.focus(app.table.body)
   ui.dispatch KeyDown.new(Key::End, Mods.new)
   chosen = app.chosen
@@ -67,8 +68,60 @@ test "search, select, refresh, cancel, end" do
   child.wait
   expect ui.modal.nil?, "closed"
   app.refresh
-  expect_eq app.table.body.rows.size, 0, "its port is gone"
+  expect_eq app.table.order.size, 0, "its port is gone"
   expect app.chosen.nil?, "nothing left to end"
+end
+
+test "search: port with a colon, name in any case, kind" do
+  app = PortsScreen.new
+  app.show([Listener.new(3000, 10_u32, "node", "[::1]"), Listener.new(5432, 11_u32, "postgres", "127.0.0.1"), Listener.new(8080, 12_u32, "Kasa", "0.0.0.0")])
+  [{" :3000 ", [0]}, {"KASA", [2]}, {"node.js", [0]}, {"", [0, 1, 2]}].each do |text, rows|
+    app.search.text = text
+    app.filter
+    expect_eq app.table.order, rows, text
+  end
+end
+
+test "the ✕ asks about its own row, sorted and scrolled too, and the menu ends a kind" do
+  app = PortsScreen.new
+  ui = Ui.new(app.root, RecordCanvas.new, MemoryClipboard.new)
+  ui.stylesheet = theme(extra: STYLE)
+  ui.resize(544_f32, 300_f32)
+  app.ui = ui
+  # Two of a development tool, and more of the rest than fit. No such PIDs, and nothing is confirmed.
+  all = [Listener.new(3000, 4_000_000_001_u32, "node", "[::1]"), Listener.new(3001, 4_000_000_002_u32, "node", "[::1]")]
+  30.times { |i| all << Listener.new(5000 + i, 4_000_000_100_u32 + i.to_u32, "kasa#{i}", "0.0.0.0") }
+  app.show(all)
+  app.table.sort_by(0, down: true)
+  ui.frame
+  crosses = app.ports.crosses.bounds
+  x = crosses.x + crosses.w / 2
+  press = ->(y : Float32, up : Float32) do
+    ui.dispatch MouseMove.new(x, y)
+    ui.dispatch MouseDown.new(x, y, MouseButton::Left)
+    ui.dispatch MouseMove.new(x, up)
+    ui.dispatch MouseUp.new(x, up, MouseButton::Left)
+    ui.frame
+  end
+  press.call(crosses.y + 30, crosses.y + 30)
+  expect ui.modal.is_a?(Dialog), "asks"
+  expect_eq (l = app.chosen) ? l.port : 0, 5028, "the second from the top"
+  ui.dispatch KeyDown.new(Key::Escape, Mods.new)
+  press.call(crosses.y + 30, crosses.y + 60)
+  expect ui.modal.nil?, "let go on another row"
+
+  ui.dispatch Wheel.new(x, crosses.y + 5, -3_f32)
+  ui.frame
+  top = app.table.body.row_under(crosses.y + 5)
+  expect !top.nil? && top > 0, "the wheel scrolls over the ✕s"
+  press.call(crosses.y + 5, crosses.y + 5)
+  expect_eq (l = app.chosen) ? l.port : 0, all[app.table.order[top || 0]].port, "and they go with the rows"
+  ui.dispatch KeyDown.new(Key::Escape, Mods.new)
+
+  app.table.selected = 0
+  expect_eq app.programs("Node.js").size, 2, "both"
+  app.ask_kill_all("Node.js", app.programs("Node.js"))
+  expect ui.modal.is_a?(Dialog), "asks before all of them"
 end
 
 test "asks before Windows does when an administrator is needed" do
